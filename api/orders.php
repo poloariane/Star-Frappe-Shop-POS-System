@@ -141,12 +141,23 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         ");
         $stmt->execute([$saleId, $paymentMethod, $amountTenderedCents / 100, $changeAmount]);
         
-        $receiptNumber = generateReceiptNumber($pdo);
         $stmt = $pdo->prepare("
-            INSERT INTO receipt (sale_id, receipt_number) 
+            INSERT INTO receipt (sale_id, receipt_number)
             VALUES (?, ?)
         ");
-        $stmt->execute([$saleId, $receiptNumber]);
+        while (true) {
+            $receiptNumber = generateReceiptNumber($pdo);
+            try {
+                $stmt->execute([$saleId, $receiptNumber]);
+                break;
+            } catch (PDOException $e) {
+                $isReceiptNumberConflict = (int)($e->errorInfo[1] ?? 0) === 1062
+                    && strpos($e->getMessage(), 'uq_receipt_number') !== false;
+                if (!$isReceiptNumberConflict) {
+                    throw $e;
+                }
+            }
+        }
         
         $pdo->commit();
         

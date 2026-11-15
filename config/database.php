@@ -213,13 +213,18 @@ function deductIngredientsFromInventory($pdo, $productId, $quantitySold, $staffI
  */
 function generateReceiptNumber($pdo) {
     $date = date('Ymd');
+    $prefix = 'RCP-' . $date . '-';
     $stmt = $pdo->prepare("
-        SELECT COUNT(*) as count FROM receipt 
-        WHERE DATE(receipt_date) = CURDATE()
+        SELECT CAST(SUBSTRING(receipt_number, 14) AS UNSIGNED) AS receipt_sequence
+        FROM receipt
+        WHERE receipt_number LIKE ?
+        ORDER BY receipt_sequence DESC
+        LIMIT 1
+        FOR UPDATE
     ");
-    $stmt->execute();
-    $count = $stmt->fetch()['count'] + 1;
-    return 'RCP-' . $date . '-' . str_pad($count, 4, '0', STR_PAD_LEFT);
+    $stmt->execute([$prefix . '%']);
+    $nextNumber = (int)$stmt->fetchColumn() + 1;
+    return $prefix . str_pad($nextNumber, 4, '0', STR_PAD_LEFT);
 }
 
 /**

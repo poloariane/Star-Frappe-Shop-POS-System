@@ -96,6 +96,16 @@ $currentPage = basename($_SERVER['PHP_SELF']);
         .report-modal-actions button { min-width: 0; justify-content: center; margin: 0; white-space: normal; }
         .report-modal-actions .btn-cancel { padding: 12px 16px; border: 0; border-radius: 8px; background: #edf1ed; color: #485248; font-weight: 600; cursor: pointer; }
         
+        /* Table Scroll Wrapper for Mobile */
+.table-responsive {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch; /* Para swabe ang scroll sa iOS */
+}
+
+.table-responsive .data-table {
+    min-width: 600px; /* Para hindi mag-compress ang mga columns sa mobile */
+}
         /* RESPONSIVE */
         @media (max-width: 1200px) { .stats-grid { grid-template-columns: repeat(3, 1fr); } }
         @media (max-width: 992px) { 
@@ -271,7 +281,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
         <?php endif; ?>
     </div>
 
-    <script>
+        <script>
         const isAdmin = <?= json_encode($isAdmin) ?>;
 
         function openReportModal() {
@@ -334,38 +344,38 @@ $currentPage = basename($_SERVER['PHP_SELF']);
 
                     const daily = data.daily_revenue;
                     if (daily.length > 0) {
-                        let html = '<table class="data-table"><thead><tr><th>Date</th><th>Revenue</th></tr></thead><tbody>';
+                        let html = '<div class="table-responsive"><table class="data-table"><thead><tr><th>Date</th><th>Revenue</th></tr></thead><tbody>';
                         daily.forEach(d => { html += `<tr><td>${new Date(d.date).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'})}</td><td>₱${parseFloat(d.revenue).toLocaleString('en-US', {minimumFractionDigits: 2})}</td></tr>`; });
-                        document.getElementById('daily-revenue-container').innerHTML = html + '</tbody></table>';
+                        document.getElementById('daily-revenue-container').innerHTML = html + '</tbody></table></div>';
                     } else { document.getElementById('daily-revenue-container').innerHTML = '<p class="empty-msg">No sales found for this period.</p>'; }
 
                     const pm = data.payment_methods;
                     if (pm.length > 0) {
-                        let html = '<table class="data-table"><thead><tr><th>Payment Method</th><th>Total Revenue</th></tr></thead><tbody>';
+                        let html = '<div class="table-responsive"><table class="data-table"><thead><tr><th>Payment Method</th><th>Total Revenue</th></tr></thead><tbody>';
                         pm.forEach(p => { html += `<tr><td><i class="fas fa-${p.payment_method === 'Cash' ? 'money-bill' : 'mobile-alt'}" style="color:#1a472a; margin-right:8px;"></i> ${p.payment_method}</td><td>₱${parseFloat(p.total).toLocaleString('en-US', {minimumFractionDigits: 2})}</td></tr>`; });
-                        document.getElementById('payment-method-container').innerHTML = html + '</tbody></table>';
+                        document.getElementById('payment-method-container').innerHTML = html + '</tbody></table></div>';
                     } else { document.getElementById('payment-method-container').innerHTML = '<p class="empty-msg">No payment data found for this period.</p>'; }
 
                     const tp = data.top_products;
                     if (tp.length > 0) {
-                        let html = '<table class="data-table"><thead><tr><th>Product</th><th>Qty Sold</th><th>Revenue</th></tr></thead><tbody>';
+                        let html = '<div class="table-responsive"><table class="data-table"><thead><tr><th>Product</th><th>Qty Sold</th><th>Revenue</th></tr></thead><tbody>';
                         tp.forEach(p => { html += `<tr><td><strong>${p.product_name}</strong></td><td><span style="background:#e8f0e8; color:#1a472a; padding:3px 10px; border-radius:12px; font-weight:700;">${p.qty_sold}</span></td><td>₱${parseFloat(p.total_revenue).toLocaleString('en-US', {minimumFractionDigits: 2})}</td></tr>`; });
-                        document.getElementById('top-products-container').innerHTML = html + '</tbody></table>';
+                        document.getElementById('top-products-container').innerHTML = html + '</tbody></table></div>';
                     } else { document.getElementById('top-products-container').innerHTML = '<p class="empty-msg">No product sales found for this period.</p>'; }
 
                     const el = data.expenses_list;
                     if (el.length > 0) {
-                        let html = '<table class="data-table"><thead><tr><th>Expense Description</th><th>Date</th><th>Amount</th></tr></thead><tbody>';
+                        let html = '<div class="table-responsive"><table class="data-table"><thead><tr><th>Expense Description</th><th>Date</th><th>Amount</th></tr></thead><tbody>';
                         el.forEach(e => { html += `<tr><td>${e.expense_name}</td><td>${new Date(e.expense_date).toLocaleDateString()}</td><td style="color:#dc3545;">- ₱${parseFloat(e.amount).toLocaleString('en-US', {minimumFractionDigits: 2})}</td></tr>`; });
-                        document.getElementById('expenses-list-container').innerHTML = html + '</tbody></table>';
+                        document.getElementById('expenses-list-container').innerHTML = html + '</tbody></table></div>';
                     } else { document.getElementById('expenses-list-container').innerHTML = '<p class="empty-msg">No expenses recorded for this period.</p>'; }
                 }
 
                 const sl = data.sales_list;
                 if (sl.length > 0) {
-                    let html = '<table class="data-table"><thead><tr><th>Receipt #</th><th>Date & Time</th><th>Total Amount</th></tr></thead><tbody>';
+                    let html = '<div class="table-responsive"><table class="data-table"><thead><tr><th>Receipt #</th><th>Date & Time</th><th>Total Amount</th></tr></thead><tbody>';
                     sl.forEach(s => { html += `<tr><td><span style="font-family:monospace; font-size:13px; color:#666;">${s.receipt_number || 'N/A'}</span></td><td>${new Date(s.sale_date).toLocaleString()}</td><td>₱${parseFloat(s.total_amount).toLocaleString('en-US', {minimumFractionDigits: 2})}</td></tr>`; });
-                    document.getElementById('sales-list-container').innerHTML = html + '</tbody></table>';
+                    document.getElementById('sales-list-container').innerHTML = html + '</tbody></table></div>';
                 } else { document.getElementById('sales-list-container').innerHTML = '<p class="empty-msg">No completed sales found for this period.</p>'; }
 
                 document.getElementById('last-updated').innerHTML = `<i class="fas fa-check-circle" style="color:#1a472a;"></i> Last updated: ${new Date().toLocaleTimeString()}${isAdmin ? ' (Auto-refreshes every 20s)' : ''}`;

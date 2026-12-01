@@ -165,6 +165,8 @@ requireLogin();
         .wallet-provider.is-visible { display: block; }
         .wallet-provider label { display: block; margin-bottom: 8px; color: #1a1a1a; font-weight: 600; }
         .wallet-provider select { width: 100%; padding: 13px 15px; border: 2px solid #e8f0e8; border-radius: 10px; background: white; font: inherit; }
+        .wallet-reference { display: none; }
+        .wallet-reference.is-visible { display: block; }
 
         .payment-method:focus-visible { outline: 3px solid #ffd700; outline-offset: 2px; }
         
@@ -406,6 +408,12 @@ requireLogin();
                 </select>
                 <span class="input-hint">Verify the payment in the provider app before confirming.</span>
             </div>
+
+            <div class="input-group wallet-reference" id="wallet-reference-group">
+                <label for="reference-number">E-wallet reference number *</label>
+                <input type="text" id="reference-number" maxlength="120" autocomplete="off" placeholder="Enter the customer's transaction reference">
+                <span class="input-hint">Required as proof of the customer's e-wallet payment.</span>
+            </div>
             
             <div class="input-group" id="tendered-group">
                 <label for="amount-tendered">Cash received</label>
@@ -468,7 +476,7 @@ requireLogin();
                 return;
             }
             
-            const subtotal = cart.reduce((sum, item) => sum + (Number(item.price) * Number(item.qty)), 0);
+            const subtotal = cart.reduce((sum, item) => sum + (unitPrice(item) * Number(item.qty)), 0);
             if (!Number.isFinite(discountAmount) || discountAmount < 0 || discountAmount > subtotal) {
                 discountAmount = 0;
             }
@@ -479,9 +487,10 @@ requireLogin();
                 <div class="order-item">
                     <div>
                         <div class="name">${escapeHtml(item.name)}${item.variant_name ? ' - ' + escapeHtml(item.variant_name) : ''}</div>
-                        <div class="qty">x${item.qty} @ ₱${item.price.toFixed(2)}</div>
+                        <div class="qty">x${item.qty} @ ₱${unitPrice(item).toFixed(2)}</div>
+                        ${(item.addons || []).length ? `<div class="qty">Add-ons: ${item.addons.map(addon => escapeHtml(addon.name)).join(', ')}</div>` : ''}
                     </div>
-                    <div class="subtotal">₱${(item.price * item.qty).toFixed(2)}</div>
+                    <div class="subtotal">₱${(unitPrice(item) * item.qty).toFixed(2)}</div>
                 </div>
             `).join('');
             
@@ -499,6 +508,10 @@ requireLogin();
                 "'": '&#39;'
             })[character]);
         }
+
+        function unitPrice(item) {
+            return Number(item.price) + (item.addons || []).reduce((sum, addon) => sum + Number(addon.price), 0);
+        }
         
         function selectPayment(method, el) {
             paymentMethod = method;
@@ -512,6 +525,10 @@ requireLogin();
             document.getElementById('tendered-group').style.display =
                 method === 'Cash' ? 'block' : 'none';
             document.getElementById('wallet-provider').classList.toggle('is-visible', method === 'E-Wallet');
+            const referenceGroup = document.getElementById('wallet-reference-group');
+            const referenceInput = document.getElementById('reference-number');
+            referenceGroup.classList.toggle('is-visible', method === 'E-Wallet');
+            referenceInput.required = method === 'E-Wallet';
             
             if (method !== 'Cash') {
                 document.getElementById('amount-tendered').value = total.toFixed(2);
@@ -545,13 +562,23 @@ requireLogin();
                 status.classList.add('is-visible', 'is-error');
                 return;
             }
+
+            const referenceNumber = document.getElementById('reference-number').value.trim();
+            if (paymentMethod === 'E-Wallet' && !referenceNumber) {
+                status.textContent = 'Enter the e-wallet reference number before completing this sale.';
+                status.classList.add('is-visible', 'is-error');
+                document.getElementById('reference-number').focus();
+                return;
+            }
             
             document.getElementById('confirm-amount').textContent = '₱' + amountTendered.toFixed(2);
             walletProvider = document.getElementById('wallet-name').value;
             const paymentLabel = paymentMethod === 'E-Wallet' ? paymentMethod + ' (' + walletProvider + ')' : paymentMethod;
             document.getElementById('confirm-message').textContent = paymentMethod === 'Cash'
                 ? 'Confirm the cash received before completing this sale.'
-                : 'Confirm that the customer paid by ' + paymentLabel + ' before completing this sale.';
+                : paymentMethod === 'E-Wallet'
+                    ? 'Confirm the customer paid by ' + paymentLabel + ' and verify the reference number before completing this sale.'
+                    : 'Confirm that the customer paid by ' + paymentLabel + ' before completing this sale.';
             document.getElementById('confirm-modal').classList.add('show');
         }
         
@@ -571,7 +598,10 @@ requireLogin();
                 payment_method: paymentMethod === 'E-Wallet' ? 'E-Wallet (' + walletProvider + ')' : paymentMethod,
                 amount_tendered: amountTendered,
                 change_amount: change,
-                discount_amount: discountAmount
+                discount_amount: discountAmount,
+                reference_number: paymentMethod === 'E-Wallet'
+                    ? document.getElementById('reference-number').value.trim()
+                    : null
             };
             
             try {

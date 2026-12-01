@@ -49,7 +49,21 @@ if ($action === 'list') {
         WHERE p.status = 'Available'
         ORDER BY category, name, variant_name
     ");
-    echo json_encode($stmt->fetchAll());
+    $products = $stmt->fetchAll();
+    $addonStmt = $pdo->query("SELECT addon_id, product_id, addon_name AS name, price FROM product_addon ORDER BY addon_name");
+    $addonsByProduct = [];
+    foreach ($addonStmt->fetchAll() as $addon) {
+        $addon['addon_id'] = (int)$addon['addon_id'];
+        $addon['price'] = (float)$addon['price'];
+        $addonsByProduct[$addon['product_id']][] = $addon;
+    }
+    foreach ($products as &$product) {
+        $product['id'] = (int)$product['id'];
+        $product['price'] = (float)$product['price'];
+        $product['addons'] = $addonsByProduct[$product['id']] ?? [];
+    }
+    unset($product);
+    echo json_encode($products);
     exit;
 }
 

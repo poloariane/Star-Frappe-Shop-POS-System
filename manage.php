@@ -23,6 +23,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_product'])) {
     $variantPrices = $_POST['variant_price'] ?? [];
     $variants = [];
     $variantError = '';
+    $addonNames = $_POST['addon_name'] ?? [];
+    $addonPrices = $_POST['addon_price'] ?? [];
+    $addons = [];
 
     if (!is_array($variantNames) || !is_array($variantPrices) || count($variantNames) !== count($variantPrices)) {
         $variantError = 'Invalid product variants';
@@ -45,6 +48,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_product'])) {
             }
             $seenVariants[$variantKey] = true;
             $variants[] = ['name' => $variantName, 'price' => (float)$variantPrice];
+        }
+    }
+    if (!is_array($addonNames) || !is_array($addonPrices) || count($addonNames) !== count($addonPrices)) {
+        $variantError = 'Invalid product add-ons';
+    } else {
+        $seenAddons = [];
+        foreach ($addonNames as $index => $addonName) {
+            $addonName = trim((string)$addonName);
+            $addonPrice = trim((string)$addonPrices[$index]);
+            if ($addonName === '' && $addonPrice === '') {
+                continue;
+            }
+            if ($addonName === '' || $addonPrice === '' || !is_numeric($addonPrice) || !is_finite((float)$addonPrice) || (float)$addonPrice < 0) {
+                $variantError = 'Each add-on needs a name and a valid non-negative price';
+                break;
+            }
+            $addonKey = strtolower($addonName);
+            if (strlen($addonName) > 80 || isset($seenAddons[$addonKey])) {
+                $variantError = 'Add-on names must be unique and no longer than 80 characters';
+                break;
+            }
+            $seenAddons[$addonKey] = true;
+            $addons[] = ['name' => $addonName, 'price' => (float)$addonPrice];
         }
     }
 
@@ -85,6 +111,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_product'])) {
                 $variantStmt = $pdo->prepare("INSERT INTO product_variant (product_id, variant_name, price) VALUES (?, ?, ?)");
                 foreach ($variants as $variant) {
                     $variantStmt->execute([$productId, $variant['name'], $variant['price']]);
+                }
+            }
+            if ($addons) {
+                $addonStmt = $pdo->prepare("INSERT INTO product_addon (product_id, addon_name, price) VALUES (?, ?, ?)");
+                foreach ($addons as $addon) {
+                    $addonStmt->execute([$productId, $addon['name'], $addon['price']]);
                 }
             }
             $pdo->commit();
@@ -190,6 +222,11 @@ $productVariants = $pdo->query("SELECT product_id, variant_name, price FROM prod
 $variantsByProduct = [];
 foreach ($productVariants as $variant) {
     $variantsByProduct[$variant['product_id']][] = $variant;
+}
+$productAddons = $pdo->query("SELECT product_id, addon_name, price FROM product_addon ORDER BY addon_name")->fetchAll();
+$addonsByProduct = [];
+foreach ($productAddons as $addon) {
+    $addonsByProduct[$addon['product_id']][] = $addon;
 }
 $categories = $pdo->query("SELECT c.category_id, c.category_name, COUNT(p.product_id) AS product_count FROM category c LEFT JOIN product p ON p.category_id = c.category_id GROUP BY c.category_id, c.category_name ORDER BY c.category_name")->fetchAll();
 ?>
@@ -450,6 +487,12 @@ $categories = $pdo->query("SELECT c.category_id, c.category_name, COUNT(p.produc
                             <div id="product-variant-rows"></div>
                             <button type="button" class="variant-add" id="add-product-variant"><i class="fas fa-plus"></i> Add variant</button>
                         </section>
+                        <section class="variant-editor" aria-labelledby="product-addon-title">
+                            <h3 id="product-addon-title">Product add-ons (optional)</h3>
+                            <p class="variant-help">Add optional extras customers can select in the POS. Each add-on price is charged per product.</p>
+                            <div id="product-addon-rows"></div>
+                            <button type="button" class="variant-add" id="add-product-addon"><i class="fas fa-plus"></i> Add add-on</button>
+                        </section>
                         
                         <div class="form-group">
                             <label>Product Image (Optional)</label>
@@ -519,6 +562,9 @@ $categories = $pdo->query("SELECT c.category_id, c.category_name, COUNT(p.produc
                                         <?php foreach ($variantsByProduct[$p['product_id']] ?? [] as $variant): ?>
                                             <div class="product-option"><strong><?= htmlspecialchars($variant['variant_name']) ?></strong> <small>₱<?= number_format($variant['price'], 2) ?></small></div>
                                         <?php endforeach; ?>
+                                        <?php foreach ($addonsByProduct[$p['product_id']] ?? [] as $addon): ?>
+                                            <div class="product-option"><strong>Add-on: <?= htmlspecialchars($addon['addon_name']) ?></strong> <small>₱<?= number_format($addon['price'], 2) ?></small></div>
+                                        <?php endforeach; ?>
                                     </div>
                                 </td>
                                 <td><span class="badge <?= $p['category_name'] ?>"><?= htmlspecialchars($p['category_name']) ?></span></td>
@@ -558,6 +604,28 @@ $categories = $pdo->query("SELECT c.category_id, c.category_name, COUNT(p.produc
                     row.remove();
                 });
                 variantRows.appendChild(row);
+                row.querySelector('input').focus();
+            });
+
+            const addonRows = document.getElementById('product-addon-rows');
+            document.getElementById('add-product-addon').addEventListener('click', function () {
+                const row = document.createElement('div');
+                row.className = 'variant-row';
+                row.innerHTML = `
+                    <div class="form-group">
+                        <label>Add-on name</label>
+                        <input type="text" name="addon_name[]" maxlength="80" placeholder="e.g., Tapioca pearls">
+                    </div>
+                    <div class="form-group">
+                        <label>Add-on price (₱)</label>
+                        <input type="number" name="addon_price[]" min="0" step="0.01" placeholder="0.00">
+                    </div>
+                    <button type="button" class="variant-remove" aria-label="Remove add-on"><i class="fas fa-trash"></i></button>
+                `;
+                row.querySelector('.variant-remove').addEventListener('click', function () {
+                    row.remove();
+                });
+                addonRows.appendChild(row);
                 row.querySelector('input').focus();
             });
 

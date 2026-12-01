@@ -29,6 +29,7 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $paymentMethod = $input['payment_method'];
         $amountTendered = floatval($input['amount_tendered']);
         $discountAmount = floatval($input['discount_amount'] ?? 0);
+        $referenceNumber = '';
         $validPaymentMethods = ['Cash', 'E-Wallet (GCash)', 'E-Wallet (Maya)', 'E-Wallet (MariBank)', 'E-Wallet (Other E-Wallet)'];
         if (isAdmin()) {
             $validPaymentMethods[] = 'Card';
@@ -36,12 +37,22 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!in_array($paymentMethod, $validPaymentMethods, true)) {
             throw new InvalidArgumentException('Choose a valid payment method');
         }
+        $isEWallet = strpos($paymentMethod, 'E-Wallet (') === 0;
+        if ($isEWallet) {
+            $referenceNumber = is_string($input['reference_number'] ?? null)
+                ? trim($input['reference_number'])
+                : '';
+            if ($referenceNumber === '' || strlen($referenceNumber) > 120) {
+                throw new InvalidArgumentException('Enter a valid e-wallet reference number (up to 120 characters)');
+            }
+        }
         if (!is_finite($amountTendered) || !is_finite($discountAmount) || $amountTendered < 0 || $discountAmount < 0) {
             throw new InvalidArgumentException('Payment and discount amounts must be valid non-negative amounts');
         }
 
         $productStmt = $pdo->prepare("SELECT price, status FROM product WHERE product_id = ? FOR UPDATE");
         $variantStmt = $pdo->prepare("SELECT variant_name, price FROM product_variant WHERE variant_id = ? AND product_id = ?");
+        $addonStmt = $pdo->prepare("SELECT addon_name, price FROM product_addon WHERE addon_id = ? AND product_id = ?");
         $normalizedItems = [];
         $grossTotalCents = 0;
         foreach ($input['items'] as $item) {
@@ -75,11 +86,36 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 $unitPrice = (float)$variant['price'];
             }
             $unitPriceCents = (int)round($unitPrice * 100);
+            $itemAddons = $item['addons'] ?? [];
+            if (!is_array($itemAddons)) {
+                throw new InvalidArgumentException('The order contains invalid product add-ons');
+            }
+            $normalizedAddons = [];
+            $seenAddonIds = [];
+            foreach ($itemAddons as $selectedAddon) {
+                $addonId = filter_var(is_array($selectedAddon) ? ($selectedAddon['id'] ?? null) : null, FILTER_VALIDATE_INT);
+                if (!$addonId || $addonId < 1 || isset($seenAddonIds[$addonId])) {
+                    throw new InvalidArgumentException('The order contains an invalid or duplicate product add-on');
+                }
+                $seenAddonIds[$addonId] = true;
+                $addonStmt->execute([$addonId, $productId]);
+                $addon = $addonStmt->fetch();
+                if (!$addon) {
+                    throw new InvalidArgumentException('A product add-on in this order is no longer available');
+                }
+                $addonPriceCents = (int)round((float)$addon['price'] * 100);
+                $unitPriceCents += $addonPriceCents;
+                $normalizedAddons[] = [
+                    'name' => $addon['addon_name'],
+                    'price_cents' => $addonPriceCents
+                ];
+            }
             $lineGrossCents = $unitPriceCents * $quantity;
             $grossTotalCents += $lineGrossCents;
             $normalizedItems[] = [
                 'id' => $productId,
                 'variant_name' => $variantName,
+                'addons' => $normalizedAddons,
                 'qty' => $quantity,
                 'unit_price_cents' => $unitPriceCents,
                 'gross_cents' => $lineGrossCents
@@ -114,6 +150,10 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             INSERT INTO sale_item (sale_id, product_id, variant_name, quantity, unit_price, subtotal)
             VALUES (?, ?, ?, ?, ?, ?)
         ");
+        $stmtItemAddon = $pdo->prepare("
+            INSERT INTO sale_item_addon (sale_item_id, addon_name, unit_price)
+            VALUES (?, ?, ?)
+        ");
         
         $allocatedDiscountCents = 0;
         $cumulativeGrossCents = 0;
@@ -134,15 +174,19 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 $item['unit_price_cents'] / 100,
                 $lineNetCents / 100
             ]);
+            $saleItemId = $pdo->lastInsertId();
+            foreach ($item['addons'] as $addon) {
+                $stmtItemAddon->execute([$saleItemId, $addon['name'], $addon['price_cents'] / 100]);
+            }
             
             deductIngredientsFromInventory($pdo, $item['id'], $item['qty'], $staffId);
         }
         
         $stmt = $pdo->prepare("
-            INSERT INTO payment (sale_id, payment_method, amount_received, change_amount) 
-            VALUES (?, ?, ?, ?)
+            INSERT INTO payment (sale_id, payment_method, amount_received, change_amount, reference_number)
+            VALUES (?, ?, ?, ?, ?)
         ");
-        $stmt->execute([$saleId, $paymentMethod, $amountTenderedCents / 100, $changeAmount]);
+        $stmt->execute([$saleId, $paymentMethod, $amountTenderedCents / 100, $changeAmount, $isEWallet ? $referenceNumber : null]);
         
         $stmt = $pdo->prepare("
             INSERT INTO receipt (sale_id, receipt_number)

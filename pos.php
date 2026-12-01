@@ -245,6 +245,19 @@ $currentPage = basename($_SERVER['PHP_SELF']);
             min-width: 25px;
             text-align: center;
         }
+        .addon-modal { display: none; position: fixed; inset: 0; z-index: 1000; align-items: center; justify-content: center; padding: 20px; background: rgba(0,0,0,.55); }
+        .addon-modal.show { display: flex; }
+        .addon-dialog { width: min(440px, 100%); max-height: 85vh; overflow-y: auto; padding: 24px; border-radius: 16px; background: white; box-shadow: 0 15px 50px rgba(0,0,0,.25); }
+        .addon-dialog h2 { margin-bottom: 6px; color: #1a472a; }
+        .addon-dialog p { margin-bottom: 18px; color: #687268; font-size: 13px; }
+        .addon-choice { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 12px; border: 1px solid #e8f0e8; border-radius: 9px; margin-bottom: 8px; }
+        .addon-choice label { display: flex; flex: 1; align-items: center; gap: 10px; cursor: pointer; }
+        .addon-choice input { width: 18px; height: 18px; accent-color: #1a472a; }
+        .addon-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+        .addon-dialog-actions button { padding: 10px 16px; border: 0; border-radius: 8px; cursor: pointer; font-weight: 700; }
+        .addon-cancel { background: #edf0ed; color: #394239; }
+        .addon-confirm { background: #1a472a; color: white; }
+        .cart-addons { display: block; margin-top: 3px; color: #687268; font-size: 12px; overflow-wrap: anywhere; }
         
         .empty-cart {
             text-align: center;
@@ -430,6 +443,18 @@ $currentPage = basename($_SERVER['PHP_SELF']);
             </div>
         </div>
     </div>
+
+    <div class="addon-modal" id="addon-modal" role="dialog" aria-modal="true" aria-labelledby="addon-modal-title">
+        <div class="addon-dialog">
+            <h2 id="addon-modal-title">Choose add-ons</h2>
+            <p>Select any extras for this product. Add-on prices are charged per item.</p>
+            <div id="addon-choices"></div>
+            <div class="addon-dialog-actions">
+                <button type="button" class="addon-cancel" onclick="closeAddonDialog()">Cancel</button>
+                <button type="button" class="addon-confirm" onclick="confirmAddons()">Add to order</button>
+            </div>
+        </div>
+    </div>
     
     <?php require 'includes/shop_about.php'; ?>
     <script>
@@ -453,6 +478,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
         let cart = [];
         let currentCategory = 'all';
         let discountAmount = 0;
+        let pendingProduct = null;
         
         async function loadProducts() {
             try {
@@ -461,7 +487,8 @@ $currentPage = basename($_SERVER['PHP_SELF']);
                 products = products.map(product => ({
                     ...product,
                     id: Number(product.id),
-                    variant_id: product.variant_id === null ? null : Number(product.variant_id)
+                    variant_id: product.variant_id === null ? null : Number(product.variant_id),
+                    addons: Array.isArray(product.addons) ? product.addons : []
                 }));
                 
                 // Build unique categories for tabs
@@ -513,7 +540,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
             grid.querySelectorAll('[data-product-index]').forEach(button => {
                 button.addEventListener('click', function () {
                     const product = items[Number(this.dataset.productIndex)];
-                    addToCart(product.id, product.name, product.price, product.variant_id, product.variant_name);
+                    selectProduct(product);
                 });
             });
         }
@@ -539,11 +566,58 @@ $currentPage = basename($_SERVER['PHP_SELF']);
                 renderProducts(products.filter(p => p.category === cat));
             }
         }
+
+        function selectProduct(product) {
+            if (!product.addons || product.addons.length === 0) {
+                addToCart(product.id, product.name, product.price, product.variant_id, product.variant_name);
+                return;
+            }
+            pendingProduct = product;
+            document.getElementById('addon-modal-title').textContent = 'Add-ons for ' + product.name;
+            document.getElementById('addon-choices').innerHTML = product.addons.map((addon, index) => `
+                <div class="addon-choice">
+                    <label>
+                        <input type="checkbox" data-addon-index="${index}">
+                        <span>${escapeHtml(addon.name)}</span>
+                    </label>
+                    <strong>₱${Number(addon.price).toFixed(2)}</strong>
+                </div>
+            `).join('');
+            document.getElementById('addon-modal').classList.add('show');
+        }
+
+        function closeAddonDialog() {
+            document.getElementById('addon-modal').classList.remove('show');
+            pendingProduct = null;
+        }
+
+        function confirmAddons() {
+            if (!pendingProduct) return;
+            const selectedAddons = [...document.querySelectorAll('#addon-choices [data-addon-index]:checked')]
+                .map(input => pendingProduct.addons[Number(input.dataset.addonIndex)])
+                .filter(Boolean);
+            addToCart(
+                pendingProduct.id,
+                pendingProduct.name,
+                pendingProduct.price,
+                pendingProduct.variant_id,
+                pendingProduct.variant_name,
+                selectedAddons
+            );
+            closeAddonDialog();
+        }
         
-        function addToCart(id, name, price, variantId = null, variantName = null) {
+        function addToCart(id, name, price, variantId = null, variantName = null, addons = []) {
+            const selectedAddons = addons.map(addon => ({
+                id: Number(addon.addon_id),
+                name: addon.name,
+                price: Number(addon.price)
+            })).sort((a, b) => a.id - b.id);
+            const addonKey = selectedAddons.map(addon => addon.id).join(',');
             const existing = cart.find(item =>
                 Number(item.id) === Number(id) &&
-                Number(item.variant_id || 0) === Number(variantId || 0)
+                Number(item.variant_id || 0) === Number(variantId || 0) &&
+                (item.addons || []).map(addon => Number(addon.id)).sort((a, b) => a - b).join(',') === addonKey
             );
             if (existing) {
                 existing.qty++;
@@ -554,10 +628,15 @@ $currentPage = basename($_SERVER['PHP_SELF']);
                     name,
                     variant_name: variantName || null,
                     price: parseFloat(price),
+                    addons: selectedAddons,
                     qty: 1
                 });
             }
             renderCart();
+        }
+
+        function itemUnitPrice(item) {
+            return Number(item.price) + (item.addons || []).reduce((sum, addon) => sum + Number(addon.price), 0);
         }
 
         function renderCart() {
@@ -588,7 +667,8 @@ $currentPage = basename($_SERVER['PHP_SELF']);
                         <div class="cart-item-info">
                             <h4>${escapeHtml(item.name)}</h4>
                             ${item.variant_name ? `<span class="item-price">${escapeHtml(item.variant_name)}</span><br>` : ''}
-                            <span class="item-price">₱${item.price.toFixed(2)} each</span>
+                            ${(item.addons || []).length ? `<span class="cart-addons">Add-ons: ${item.addons.map(addon => escapeHtml(addon.name)).join(', ')}</span>` : ''}
+                            <span class="item-price">₱${itemUnitPrice(item).toFixed(2)} each</span>
                         </div>
                         <div class="cart-item-controls">
                             <button class="qty-btn minus" aria-label="Decrease quantity" data-qty-index="${index}" data-delta="-1">-</button>
@@ -610,7 +690,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
                 });
             });
             
-            const subtotal = cart.reduce((sum, item) => sum + (item.price * item.qty), 0);
+            const subtotal = cart.reduce((sum, item) => sum + (itemUnitPrice(item) * item.qty), 0);
             const validDiscount = Number.isFinite(discountAmount) && discountAmount >= 0 && discountAmount <= subtotal;
             const displayedDiscount = Math.max(0, Number.isFinite(discountAmount) ? discountAmount : 0);
             const total = Math.max(0, subtotal - displayedDiscount);
@@ -650,7 +730,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
         
         function proceedToPayment() {
             if (cart.length === 0) return;
-            const subtotal = cart.reduce((sum, item) => sum + (item.price * item.qty), 0);
+            const subtotal = cart.reduce((sum, item) => sum + (itemUnitPrice(item) * item.qty), 0);
             if (!Number.isFinite(discountAmount) || discountAmount < 0 || discountAmount > subtotal) {
                 document.getElementById('discount-status').textContent = 'Discount cannot exceed the order subtotal.';
                 return;

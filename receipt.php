@@ -13,9 +13,25 @@ if ($showSingle) {
     $stmt->execute([$saleId]);
     $sale = $stmt->fetch();
     if ($sale) {
-        $stmt = $pdo->prepare("SELECT si.quantity, si.unit_price, si.subtotal, si.variant_name, p.product_name, p.emoji FROM sale_item si JOIN product p ON si.product_id = p.product_id WHERE si.sale_id = ?");
+        $stmt = $pdo->prepare("SELECT si.sale_item_id, si.quantity, si.unit_price, si.subtotal, si.variant_name, p.product_name, p.emoji FROM sale_item si JOIN product p ON si.product_id = p.product_id WHERE si.sale_id = ?");
         $stmt->execute([$saleId]);
         $items = $stmt->fetchAll();
+        $addonStmt = $pdo->prepare("
+            SELECT sia.sale_item_id, sia.addon_name, sia.unit_price
+            FROM sale_item_addon sia
+            JOIN sale_item si ON si.sale_item_id = sia.sale_item_id
+            WHERE si.sale_id = ?
+            ORDER BY sia.sale_item_addon_id
+        ");
+        $addonStmt->execute([$saleId]);
+        $addonsBySaleItem = [];
+        foreach ($addonStmt->fetchAll() as $addon) {
+            $addonsBySaleItem[$addon['sale_item_id']][] = $addon;
+        }
+        foreach ($items as &$item) {
+            $item['addons'] = $addonsBySaleItem[$item['sale_item_id']] ?? [];
+        }
+        unset($item);
         $receiptSubtotal = 0;
         $receiptItemTotal = 0;
         foreach ($items as $item) {
@@ -201,13 +217,20 @@ foreach ($allSales as $s) { if ($s['status'] === 'Void') $voidCount++; else $com
             </div>
             <div class="receipt-info">
                 <span>Cashier: <?= htmlspecialchars($sale['staff_name'] ?? 'N/A') ?></span>
-                <span><?= htmlspecialchars($payment['payment_method'] ?? 'N/A') ?></span>
             </div>
             <div class="receipt-divider"></div>
             <div class="receipt-items">
                 <?php foreach ($items as $item): ?>
                 <div class="receipt-item">
-                    <div><div class="name"><?= htmlspecialchars($item['product_name']) ?><?= !empty($item['variant_name']) ? ' - ' . htmlspecialchars($item['variant_name']) : '' ?></div><div style="font-size: 12px; color: #999;">x<?= $item['quantity'] ?> @ ₱<?= number_format($item['unit_price'], 2) ?></div></div>
+                    <div><div class="name"><?= htmlspecialchars($item['product_name']) ?><?= !empty($item['variant_name']) ? ' - ' . htmlspecialchars($item['variant_name']) : '' ?></div><div style="font-size: 12px; color: #999;">x<?= $item['quantity'] ?> @ ₱<?= number_format($item['unit_price'], 2) ?></div>
+                    <?php if (!empty($item['addons'])): ?>
+                        <div style="font-size: 12px; color: #687268; margin-top: 3px;">
+                            Add-ons: <?= htmlspecialchars(implode(', ', array_map(function ($addon) {
+                                return $addon['addon_name'] . ' (+₱' . number_format((float)$addon['unit_price'], 2) . ')';
+                            }, $item['addons']))) ?>
+                        </div>
+                    <?php endif; ?>
+                    </div>
                     <span class="price">₱<?= number_format($item['subtotal'], 2) ?></span>
                 </div>
                 <?php endforeach; ?>
@@ -219,8 +242,12 @@ foreach ($allSales as $s) { if ($s['status'] === 'Void') $voidCount++; else $com
             </div>
             <div class="receipt-total"><span>TOTAL:</span><span class="amount">₱<?= number_format($sale['total_amount'], 2) ?></span></div>
             <div class="receipt-payment">
+                <div><span>Payment Method:</span><span><?= htmlspecialchars($payment['payment_method'] ?? 'N/A') ?></span></div>
                 <div><span>Amount Tendered:</span><span>₱<?= number_format($payment['amount_received'] ?? 0, 2) ?></span></div>
                 <div><span>Change:</span><span>₱<?= number_format($payment['change_amount'] ?? 0, 2) ?></span></div>
+                <?php if (strpos($payment['payment_method'] ?? '', 'E-Wallet') === 0 || !empty($payment['reference_number'])): ?>
+                    <div><span>E-wallet Reference Number:</span><span><?= !empty($payment['reference_number']) ? htmlspecialchars($payment['reference_number']) : 'Not recorded' ?></span></div>
+                <?php endif; ?>
             </div>
             <?php if (isset($receipt['is_void']) && $receipt['is_void']): ?>
                 <div class="void-banner">

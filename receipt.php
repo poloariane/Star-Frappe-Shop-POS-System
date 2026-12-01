@@ -74,10 +74,14 @@ foreach ($allSales as $s) { if ($s['status'] === 'Void') $voidCount++; else $com
         .header h1 { color: #1a472a; display: flex; align-items: center; gap: 10px; }
         
         .stats-row { max-width: 900px; margin: 0 auto 25px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-        .receipt-filter { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; padding: 18px 22px; background: white; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+        .receipt-filter { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-bottom: 20px; padding: 18px 22px; background: white; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+        .receipt-filter-fields { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
         .receipt-filter label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; font-weight: 700; color: #666; text-transform: uppercase; }
         .receipt-filter input { padding: 9px 10px; border: 2px solid #e8f0e8; border-radius: 8px; }
         .receipt-filter button { padding: 10px 15px; border: 0; border-radius: 8px; background: #1a472a; color: white; font-weight: 600; cursor: pointer; }
+        .quick-date-filters { display: flex; gap: 7px; flex-wrap: wrap; }
+        .quick-date-filters .quick-date-btn { padding: 8px 11px; border: 1px solid #dce7dc; border-radius: 20px; color: #35553b; background: #f8faf8; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+        .quick-date-filters .quick-date-btn:hover, .quick-date-filters .quick-date-btn.active { border-color: #1a472a; color: white; background: #1a472a; }
         .stat-box { background: white; padding: 25px; border-radius: 15px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); display: flex; align-items: center; gap: 20px; transition: all 0.3s; border-left: 4px solid transparent; }
         .stat-box:hover { transform: translateY(-3px); box-shadow: 0 8px 25px rgba(0,0,0,0.1); }
         .stat-box.completed { border-left-color: #1a472a; }
@@ -265,11 +269,21 @@ foreach ($allSales as $s) { if ($s['status'] === 'Void') $voidCount++; else $com
         <?php elseif ($showSingle && !$sale): ?>
         <div class="empty-state"><i class="fas fa-exclamation-triangle"></i><h2>Receipt Not Found</h2><p>No sale found with ID #<?= $saleId ?></p><br><a href="receipt.php" class="btn-print" style="display: inline-flex; text-decoration: none;"><i class="fas fa-list"></i> View All Receipts</a></div>
         <?php else: ?>
-        <form method="GET" class="receipt-filter">
-            <label>From date<input type="date" name="from" value="<?= htmlspecialchars($filterFrom) ?>" required></label>
-            <label>To date<input type="date" name="to" value="<?= htmlspecialchars($filterTo) ?>" required></label>
-            <button type="submit"><i class="fas fa-filter"></i> Filter receipts</button>
-            <a href="receipt.php" class="btn-print" style="padding: 10px 15px; border-radius: 8px; text-decoration: none;"><i class="fas fa-rotate-left"></i> This month</a>
+        <form method="GET" class="receipt-filter" data-quick-date-filter>
+            <div class="quick-date-filters" aria-label="Quick date filters">
+                <button type="button" class="quick-date-btn" data-range="today" aria-pressed="false">Today</button>
+                <button type="button" class="quick-date-btn" data-range="yesterday" aria-pressed="false">Yesterday</button>
+                <button type="button" class="quick-date-btn" data-range="this-week" aria-pressed="false">This Week</button>
+                <button type="button" class="quick-date-btn" data-range="this-month" aria-pressed="false">This Month</button>
+                <button type="button" class="quick-date-btn" data-range="this-year" aria-pressed="false">This Year</button>
+                <button type="button" class="quick-date-btn" data-range="last-7-days" aria-pressed="false">Last 7 Days</button>
+                <button type="button" class="quick-date-btn" data-range="last-30-days" aria-pressed="false">Last 30 Days</button>
+            </div>
+            <div class="receipt-filter-fields">
+                <label>From date<input type="date" name="from" value="<?= htmlspecialchars($filterFrom) ?>" required></label>
+                <label>To date<input type="date" name="to" value="<?= htmlspecialchars($filterTo) ?>" required></label>
+                <button type="submit"><i class="fas fa-filter"></i> Filter receipts</button>
+            </div>
         </form>
         <div class="stats-row">
             <div class="stat-box completed"><div class="icon"><i class="fas fa-check-circle"></i></div><div><h3>Completed</h3><p><?= $completedCount ?></p></div></div>
@@ -296,6 +310,7 @@ foreach ($allSales as $s) { if ($s['status'] === 'Void') $voidCount++; else $com
         </div>
         <?php endif; ?>
     </div>
+<script src="assets/js/date-range-filters.js"></script>
 <?php require 'includes/shop_about.php'; ?>
 </body>
 </html>

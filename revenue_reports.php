@@ -14,6 +14,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Star Frappe Shop - Revenue Reports</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f5f7f5; min-height: 100vh; color: #1a1a1a; }
@@ -68,6 +69,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
         .report-section { background: white; padding: 25px; border-radius: 15px; box-shadow: 0 2px 10px rgba(0,0,0,0.03); margin-bottom: 25px; }
         .report-section h3 { font-size: 18px; color: #1a1a1a; margin-bottom: 20px; padding-bottom: 15px; border-bottom: 2px solid #f0f5f0; display: flex; align-items: center; gap: 10px; }
         .report-section h3::before { content: ''; display: block; width: 5px; height: 20px; background: #1a472a; border-radius: 3px; }
+        .report-chart { position: relative; height: 320px; }
         .empty-msg { text-align: center; color: #999; padding: 30px 0; font-size: 14px; font-style: italic; background: #f8faf8; border-radius: 10px; border: 1px dashed #ddd; }
 
         /* TABLES */
@@ -80,6 +82,9 @@ $currentPage = basename($_SERVER['PHP_SELF']);
         .data-table td:last-child { font-weight: 700; color: #1a1a1a; }
         .filter-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
         .report-date-row { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; width: 100%; }
+        .quick-filter-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .quick-filter-btn { padding: 8px 12px; border: 1px solid #dce7dc; border-radius: 20px; color: #35553b; background: #f8faf8; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+        .quick-filter-btn:hover, .quick-filter-btn.active { border-color: #1a472a; color: white; background: #1a472a; }
         .report-export-row { width: 100%; }
         .btn-export { background: #2d5a27; color: white; border: none; padding: 12px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
         .btn-export:hover { background: #1a472a; }
@@ -111,6 +116,8 @@ $currentPage = basename($_SERVER['PHP_SELF']);
             .dashboard-header { flex-direction: column; align-items: flex-start; gap: 10px; }
             .report-date-row { align-items: stretch; }
             .report-date-row .btn-apply { justify-content: center; }
+            .quick-filter-row { gap: 7px; }
+            .quick-filter-btn { padding: 8px 10px; font-size: 12px; }
             .report-modal { align-items: flex-start; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); }
             .report-modal-card { width: 100%; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); margin: auto 0; padding: 22px 18px; -webkit-overflow-scrolling: touch; }
             .report-modal-actions { grid-template-columns: 1fr 1fr; }
@@ -142,7 +149,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
             <a href="inventory.php" class="<?= $currentPage == 'inventory.php' ? 'active' : '' ?>"><i class="fas fa-boxes"></i> <span>Inventory</span></a>
             <a href="expenses.php" class="<?= $currentPage == 'expenses.php' ? 'active' : '' ?>"><i class="fas fa-money-bill-transfer"></i> <span>Expenses</span></a>
             <a href="receipt.php" class="<?= $currentPage == 'receipt.php' ? 'active' : '' ?>"><i class="fas fa-receipt"></i> <span>Receipts</span></a>
-            <a href="revenue_reports.php" class="<?= $currentPage == 'revenue_reports.php' ? 'active' : '' ?>"><i class="fas fa-chart-line"></i> <span><?= $isAdmin ? 'Revenue Reports' : 'Daily Sales Report' ?></span></a>
+            <a href="revenue_reports.php" class="<?= $currentPage == 'revenue_reports.php' ? 'active' : '' ?>"><i class="fas fa-chart-line"></i> <span><?= $isAdmin ? 'Revenue Reports' : 'Sales Reports' ?></span></a>
             
             <a href="logout.php" class="logout-link"><i class="fas fa-sign-out-alt"></i> <span>Logout</span></a>
         </nav>
@@ -154,8 +161,8 @@ $currentPage = basename($_SERVER['PHP_SELF']);
         <!-- Header -->
         <div class="dashboard-header">
             <div>
-                <h1><i class="fas fa-chart-line"></i> <?= $isAdmin ? 'Revenue Reports' : 'Daily Sales Report' ?></h1>
-                <p><?= $isAdmin ? 'Shop-wide revenue, payment, product, and expense performance. (Net figure is sales less recorded expenses only.)' : 'Review completed sales for a selected day.' ?></p>
+                <h1><i class="fas fa-chart-line"></i> <?= $isAdmin ? 'Revenue Reports' : 'Sales Reports' ?></h1>
+                <p><?= $isAdmin ? 'Shop-wide revenue, payment, product, and expense performance. (Net figure is sales less recorded expenses only.)' : 'Review completed sales for a selected date range.' ?></p>
                 <p class="report-location"><i class="fas fa-location-dot"></i> 135 Asinas Avenue, UEP 1, Catarman, Northern Samar</p>
             </div>
             <span class="updated-time" id="last-updated"><i class="fas fa-sync-alt fa-spin"></i> Updating data...</span>
@@ -164,16 +171,21 @@ $currentPage = basename($_SERVER['PHP_SELF']);
         <!-- Filter -->
         <div class="filter-bar">
             <form id="filterForm" style="display: flex; flex-direction: column; gap: 12px; align-items: flex-start; flex-wrap: wrap; width: 100%;">
+                <div class="quick-filter-row" aria-label="Quick date filters">
+                    <button type="button" class="quick-filter-btn <?= $isAdmin ? '' : 'active' ?>" data-report-range="today" aria-pressed="<?= $isAdmin ? 'false' : 'true' ?>">Today</button>
+                    <button type="button" class="quick-filter-btn" data-report-range="yesterday" aria-pressed="false">Yesterday</button>
+                    <button type="button" class="quick-filter-btn" data-report-range="this-week" aria-pressed="false">This Week</button>
+                    <button type="button" class="quick-filter-btn <?= $isAdmin ? 'active' : '' ?>" data-report-range="this-month" aria-pressed="<?= $isAdmin ? 'true' : 'false' ?>">This Month</button>
+                    <button type="button" class="quick-filter-btn" data-report-range="this-year" aria-pressed="false">This Year</button>
+                    <button type="button" class="quick-filter-btn" data-report-range="last-7-days" aria-pressed="false">Last 7 Days</button>
+                    <button type="button" class="quick-filter-btn" data-report-range="last-30-days" aria-pressed="false">Last 30 Days</button>
+                </div>
                 <div class="report-date-row">
                 <div class="date-inputs">
-                    <?php if ($isAdmin): ?>
-                    <div class="date-group"><label>From Date</label><input type="date" name="from" id="fromDate" value="<?= $startOfMonth ?>"></div>
+                    <div class="date-group"><label>From Date</label><input type="date" name="from" id="fromDate" value="<?= $isAdmin ? $startOfMonth : $today ?>"></div>
                     <div class="date-group"><label>To Date</label><input type="date" name="to" id="toDate" value="<?= $today ?>"></div>
-                    <?php else: ?>
-                    <div class="date-group"><label>Sales Date</label><input type="date" name="date" id="salesDate" value="<?= $today ?>" max="<?= $today ?>"></div>
-                    <?php endif; ?>
                 </div>
-                <button type="button" class="btn-apply" onclick="loadReports()"><i class="fas fa-filter"></i> Apply Filter</button>
+                <button type="button" class="btn-apply" onclick="applyCustomFilter()"><i class="fas fa-filter"></i> Apply Filter</button>
                 </div>
                 <?php if ($isAdmin): ?>
                 <div class="report-export-row">
@@ -240,6 +252,11 @@ $currentPage = basename($_SERVER['PHP_SELF']);
             <?php endif; ?>
         </div>
 
+        <div class="report-section">
+            <h3>Sales and Revenue Trend</h3>
+            <div class="report-chart"><canvas id="salesTrendChart" aria-label="Daily sales count and revenue chart" role="img"></canvas></div>
+        </div>
+
         <!-- Sections -->
         <?php if ($isAdmin): ?>
         <div class="report-section">
@@ -259,7 +276,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
         <?php endif; ?>
 
         <div class="report-section">
-            <h3><?= $isAdmin ? 'Shop Sales Details' : 'Completed Sales for Selected Day' ?></h3>
+            <h3><?= $isAdmin ? 'Shop Sales Details' : 'Completed Sales for Selected Period' ?></h3>
             <div id="sales-list-container"><p class="empty-msg">No completed sales found for this period.</p></div>
         </div>
 
@@ -273,6 +290,116 @@ $currentPage = basename($_SERVER['PHP_SELF']);
 
     <script>
         const isAdmin = <?= json_encode($isAdmin) ?>;
+        let salesTrendChart;
+
+        function updateSalesTrendChart(dailyRevenue) {
+            const labels = dailyRevenue.map(day => new Date(`${day.date}T00:00:00`).toLocaleDateString('en-US', {month: 'short', day: 'numeric'}));
+            const datasets = [
+                {
+                    type: 'bar',
+                    label: 'Gross Revenue (₱)',
+                    data: dailyRevenue.map(day => Number(day.revenue)),
+                    yAxisID: 'revenue',
+                    backgroundColor: 'rgba(26, 71, 42, 0.25)',
+                    borderColor: '#1a472a',
+                    borderWidth: 1
+                },
+                {
+                    type: 'line',
+                    label: 'Completed Sales',
+                    data: dailyRevenue.map(day => Number(day.total_sales)),
+                    yAxisID: 'sales',
+                    borderColor: '#d6a900',
+                    backgroundColor: '#ffd700',
+                    tension: 0.3,
+                    pointRadius: 3
+                }
+            ];
+
+            if (salesTrendChart) {
+                salesTrendChart.data.labels = labels;
+                salesTrendChart.data.datasets = datasets;
+                salesTrendChart.update('none');
+                return;
+            }
+
+            salesTrendChart = new Chart(document.getElementById('salesTrendChart'), {
+                type: 'bar',
+                data: {labels, datasets},
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {mode: 'index', intersect: false},
+                    plugins: {legend: {position: 'bottom'}},
+                    scales: {
+                        revenue: {
+                            type: 'linear',
+                            position: 'left',
+                            beginAtZero: true,
+                            title: {display: true, text: 'Revenue (₱)'},
+                            ticks: {callback: value => '₱' + Number(value).toLocaleString('en-US')}
+                        },
+                        sales: {
+                            type: 'linear',
+                            position: 'right',
+                            beginAtZero: true,
+                            title: {display: true, text: 'Completed Sales'},
+                            grid: {drawOnChartArea: false},
+                            ticks: {precision: 0}
+                        }
+                    }
+                }
+            });
+        }
+
+        function formatDate(date) {
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        function setQuickRange(range) {
+            const today = new Date();
+            const from = new Date(today);
+            const to = new Date(today);
+
+            if (range === 'yesterday') {
+                from.setDate(from.getDate() - 1);
+                to.setTime(from.getTime());
+            } else if (range === 'this-week') {
+                from.setDate(from.getDate() - ((from.getDay() + 6) % 7));
+            } else if (range === 'this-month') {
+                from.setDate(1);
+            } else if (range === 'this-year') {
+                from.setMonth(0, 1);
+            } else if (range === 'last-7-days') {
+                from.setDate(from.getDate() - 6);
+            } else if (range === 'last-30-days') {
+                from.setDate(from.getDate() - 29);
+            }
+
+            document.getElementById('fromDate').value = formatDate(from);
+            document.getElementById('toDate').value = formatDate(to);
+            document.querySelectorAll('.quick-filter-btn').forEach(button => {
+                const active = button.dataset.reportRange === range;
+                button.classList.toggle('active', active);
+                button.setAttribute('aria-pressed', String(active));
+            });
+            loadReports();
+        }
+
+        function applyCustomFilter() {
+            document.querySelectorAll('.quick-filter-btn').forEach(button => {
+                button.classList.remove('active');
+                button.setAttribute('aria-pressed', 'false');
+            });
+            loadReports();
+        }
+
+        document.querySelectorAll('.quick-filter-btn').forEach(button => {
+            button.addEventListener('click', () => setQuickRange(button.dataset.reportRange));
+        });
 
         function openReportModal() {
             const selectedDate = isAdmin
@@ -306,12 +433,10 @@ $currentPage = basename($_SERVER['PHP_SELF']);
         });
 
         async function loadReports() {
-            const query = isAdmin
-                ? new URLSearchParams({
-                    from: document.getElementById('fromDate').value,
-                    to: document.getElementById('toDate').value
-                })
-                : new URLSearchParams({date: document.getElementById('salesDate').value});
+            const query = new URLSearchParams({
+                from: document.getElementById('fromDate').value,
+                to: document.getElementById('toDate').value
+            });
             document.getElementById('last-updated').innerHTML = '<i class="fas fa-sync-alt fa-spin"></i> Updating data...';
 
             try {
@@ -320,6 +445,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
                     throw new Error(`Report request failed (${res.status})`);
                 }
                 const data = await res.json();
+                updateSalesTrendChart(data.daily_revenue);
 
                 document.getElementById('val-shop-sales').textContent = data.summary.shop_sales;
                 document.getElementById('val-gross-revenue').textContent = '₱' + parseFloat(data.summary.gross_revenue).toLocaleString('en-US', {minimumFractionDigits: 2});
@@ -368,7 +494,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
                     document.getElementById('sales-list-container').innerHTML = html + '</tbody></table>';
                 } else { document.getElementById('sales-list-container').innerHTML = '<p class="empty-msg">No completed sales found for this period.</p>'; }
 
-                document.getElementById('last-updated').innerHTML = `<i class="fas fa-check-circle" style="color:#1a472a;"></i> Last updated: ${new Date().toLocaleTimeString()}${isAdmin ? ' (Auto-refreshes every 20s)' : ''}`;
+                document.getElementById('last-updated').innerHTML = `<i class="fas fa-check-circle" style="color:#1a472a;"></i> Last updated: ${new Date().toLocaleTimeString()} (Auto-refreshes every 20s)`;
             } catch (e) {
                 console.error('Error loading reports:', e);
                 document.getElementById('last-updated').innerHTML = '<span style="color:#dc3545;"><i class="fas fa-exclamation-circle"></i> Error updating data. ' + e.message + '</span>';
@@ -378,10 +504,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
         // Initial Load
         loadReports();
         
-        // Auto refresh every 20 seconds
-        if (isAdmin) {
-            setInterval(loadReports, 20000);
-        }
+        setInterval(loadReports, 20000);
     </script>
 <?php require 'includes/shop_about.php'; ?>
 </body>

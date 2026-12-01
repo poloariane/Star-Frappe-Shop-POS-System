@@ -107,10 +107,14 @@ $expenseFormAction = 'expenses.php?' . http_build_query($expenseFormParams) . '#
         
         .list-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
         .list-header h2 { margin-bottom: 0; }
-        .filter-form { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+        .filter-form { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; width: 100%; }
+        .filter-date-inputs { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
         .filter-form label { display: flex; flex-direction: column; gap: 4px; color: #666; font-size: 11px; font-weight: 700; text-transform: uppercase; }
         .filter-form input { padding: 8px 10px; border: 2px solid #e8f0e8; border-radius: 8px; font-size: 13px; background: white; }
         .filter-form button { padding: 9px 13px; border: 0; border-radius: 8px; background: #1a472a; color: white; cursor: pointer; font-weight: 600; }
+        .quick-date-filters { display: flex; gap: 7px; flex-wrap: wrap; }
+        .quick-date-filters .quick-date-btn { padding: 8px 11px; border: 1px solid #dce7dc; border-radius: 20px; color: #35553b; background: #f8faf8; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+        .quick-date-filters .quick-date-btn:hover, .quick-date-filters .quick-date-btn.active { border-color: #1a472a; color: white; background: #1a472a; }
         
         .data-table { width: 100%; border-collapse: collapse; }
         .data-table th { text-align: left; padding: 12px; background: #f8faf8; color: #666; font-size: 12px; font-weight: 600; text-transform: uppercase; }
@@ -201,11 +205,21 @@ $expenseFormAction = 'expenses.php?' . http_build_query($expenseFormParams) . '#
             <div class="card" id="expense-list">
                 <div class="list-header">
                     <h2><i class="fas fa-list"></i> Expense Records (<?= count($expenses) ?>)</h2>
-                    <form method="GET" class="filter-form">
-                        <label>From<input type="date" name="from" value="<?= htmlspecialchars($filterFrom) ?>" required></label>
-                        <label>To<input type="date" name="to" value="<?= htmlspecialchars($filterTo) ?>" required></label>
-                        <button type="submit"><i class="fas fa-filter"></i> Filter</button>
-                        <a href="expenses.php" class="btn-action btn-edit" style="text-decoration: none;"><i class="fas fa-rotate-left"></i> This Month</a>
+                    <form method="GET" class="filter-form" data-quick-date-filter>
+                        <div class="quick-date-filters" aria-label="Quick date filters">
+                            <button type="button" class="quick-date-btn" data-range="today" aria-pressed="false">Today</button>
+                            <button type="button" class="quick-date-btn" data-range="yesterday" aria-pressed="false">Yesterday</button>
+                            <button type="button" class="quick-date-btn" data-range="this-week" aria-pressed="false">This Week</button>
+                            <button type="button" class="quick-date-btn" data-range="this-month" aria-pressed="false">This Month</button>
+                            <button type="button" class="quick-date-btn" data-range="this-year" aria-pressed="false">This Year</button>
+                            <button type="button" class="quick-date-btn" data-range="last-7-days" aria-pressed="false">Last 7 Days</button>
+                            <button type="button" class="quick-date-btn" data-range="last-30-days" aria-pressed="false">Last 30 Days</button>
+                        </div>
+                        <div class="filter-date-inputs">
+                            <label>From<input type="date" name="from" value="<?= htmlspecialchars($filterFrom) ?>" required></label>
+                            <label>To<input type="date" name="to" value="<?= htmlspecialchars($filterTo) ?>" required></label>
+                            <button type="submit"><i class="fas fa-filter"></i> Filter</button>
+                        </div>
                     </form>
                 </div>
                 <?php if (empty($expenses)): ?>
@@ -234,6 +248,7 @@ $expenseFormAction = 'expenses.php?' . http_build_query($expenseFormParams) . '#
             </div>
         </div>
     </div>
+<script src="assets/js/date-range-filters.js"></script>
 <?php require 'includes/shop_about.php'; ?>
 </body>
 </html>

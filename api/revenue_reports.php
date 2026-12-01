@@ -184,38 +184,48 @@ if (isset($_GET['export']) && $_GET['export'] === 'pdf') {
 header('Content-Type: application/json');
 
 if (isStaff()) {
-    $selectedDate = $_GET['date'] ?? $_GET['from'] ?? date('Y-m-d');
-    $toDate = $_GET['to'] ?? $selectedDate;
-    if (!isValidReportDate($selectedDate) || !isValidReportDate($toDate) || $selectedDate !== $toDate) {
+    $from = $_GET['from'] ?? $_GET['date'] ?? date('Y-m-d');
+    $to = $_GET['to'] ?? $from;
+    if (!isValidReportDate($from) || !isValidReportDate($to) || $from > $to) {
         http_response_code(400);
-        echo json_encode(['error' => 'Staff reports are limited to one selected day.']);
+        echo json_encode(['error' => 'A valid date range is required.']);
         exit;
     }
 
     $stmt = $pdo->prepare("
         SELECT COUNT(sale_id) AS total_sales, COALESCE(SUM(total_amount), 0) AS gross_revenue
         FROM sale
-        WHERE status = 'Completed' AND DATE(sale_date) = ?
+        WHERE status = 'Completed' AND DATE(sale_date) BETWEEN ? AND ?
     ");
-    $stmt->execute([$selectedDate]);
+    $stmt->execute([$from, $to]);
     $salesData = $stmt->fetch();
 
     $stmt = $pdo->prepare("
         SELECT COALESCE(SUM(amount), 0) AS total_expenses
         FROM expense
-        WHERE DATE(expense_date) = ?
+        WHERE DATE(expense_date) BETWEEN ? AND ?
     ");
-    $stmt->execute([$selectedDate]);
+    $stmt->execute([$from, $to]);
     $totalExpenses = (float)$stmt->fetch()['total_expenses'];
+
+    $stmt = $pdo->prepare("
+        SELECT DATE(sale_date) AS date, COUNT(sale_id) AS total_sales, COALESCE(SUM(total_amount), 0) AS revenue
+        FROM sale
+        WHERE status = 'Completed' AND DATE(sale_date) BETWEEN ? AND ?
+        GROUP BY DATE(sale_date)
+        ORDER BY date ASC
+    ");
+    $stmt->execute([$from, $to]);
+    $dailyRevenue = $stmt->fetchAll();
 
     $stmt = $pdo->prepare("
         SELECT s.sale_id, s.sale_date, s.total_amount, r.receipt_number
         FROM sale s
         LEFT JOIN receipt r ON s.sale_id = r.sale_id
-        WHERE s.status = 'Completed' AND DATE(s.sale_date) = ?
+        WHERE s.status = 'Completed' AND DATE(s.sale_date) BETWEEN ? AND ?
         ORDER BY s.sale_date DESC
     ");
-    $stmt->execute([$selectedDate]);
+    $stmt->execute([$from, $to]);
 
     echo json_encode([
         'summary' => [
@@ -223,6 +233,7 @@ if (isStaff()) {
             'gross_revenue' => (float)$salesData['gross_revenue'],
             'revenue_after_expenses' => (float)$salesData['gross_revenue'] - $totalExpenses
         ],
+        'daily_revenue' => $dailyRevenue,
         'sales_list' => $stmt->fetchAll()
     ]);
     exit;
@@ -258,7 +269,7 @@ $grossRevenue = (float)$salesData['gross_revenue'];
 $totalSales = (int)$salesData['total_sales'];
 
 $stmt = $pdo->prepare("
-    SELECT DATE(sale_date) AS date, COALESCE(SUM(total_amount), 0) AS revenue
+    SELECT DATE(sale_date) AS date, COUNT(sale_id) AS total_sales, COALESCE(SUM(total_amount), 0) AS revenue
     FROM sale
     WHERE status = 'Completed' AND DATE(sale_date) BETWEEN ? AND ?
     GROUP BY DATE(sale_date)

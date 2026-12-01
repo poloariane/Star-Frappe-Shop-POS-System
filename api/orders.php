@@ -29,7 +29,10 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $paymentMethod = $input['payment_method'];
         $amountTendered = floatval($input['amount_tendered']);
         $discountAmount = floatval($input['discount_amount'] ?? 0);
-        $validPaymentMethods = ['Cash', 'Card', 'E-Wallet (GCash)', 'E-Wallet (Maya)', 'E-Wallet (MariBank)', 'E-Wallet (Other E-Wallet)'];
+        $validPaymentMethods = ['Cash', 'E-Wallet (GCash)', 'E-Wallet (Maya)', 'E-Wallet (MariBank)', 'E-Wallet (Other E-Wallet)'];
+        if (isAdmin()) {
+            $validPaymentMethods[] = 'Card';
+        }
         if (!in_array($paymentMethod, $validPaymentMethods, true)) {
             throw new InvalidArgumentException('Choose a valid payment method');
         }

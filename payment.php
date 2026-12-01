@@ -388,10 +388,12 @@ requireLogin();
                     <i class="fas fa-wallet"></i>
                     <span>E-Wallet</span>
                 </button>
+                <?php if (!isStaff()): ?>
                 <button type="button" class="payment-method" aria-pressed="false" onclick="selectPayment('Card', this)">
                     <i class="fas fa-credit-card"></i>
                     <span>Card</span>
                 </button>
+                <?php endif; ?>
             </div>
 
             <div class="wallet-provider" id="wallet-provider">

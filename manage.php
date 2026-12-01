@@ -244,14 +244,53 @@ $categories = $pdo->query("SELECT c.category_id, c.category_name, COUNT(p.produc
         .variant-remove { width: 38px; height: 38px; border: 0; border-radius: 8px; background: #f8d7da; color: #a32830; cursor: pointer; }
         .variant-add { padding: 9px 12px; border: 1px solid #1a472a; border-radius: 8px; color: #1a472a; background: white; font-weight: 700; cursor: pointer; }
         .variant-summary { margin-top: 5px; color: #667166; font-size: 12px; }
-        .product-list-table { table-layout: fixed; min-width: 760px; }
-        .product-list-table th:nth-child(1), .product-list-table td:nth-child(1) { width: 23%; }
-        .product-list-table th:nth-child(2), .product-list-table td:nth-child(2) { width: 160px; max-width: 160px; }
-        .product-list-table th:nth-child(3), .product-list-table td:nth-child(3) { width: 16%; }
-        .product-list-table th:nth-child(4), .product-list-table td:nth-child(4) { width: 12%; }
-        .product-list-table th:nth-child(5), .product-list-table td:nth-child(5) { width: 12%; }
-        .product-list-table th:nth-child(6), .product-list-table td:nth-child(6) { width: 15%; }
-        .product-list-table td { overflow-wrap: anywhere; }
+        /* Product Table Responsive Fix */
+.product-list-table { 
+    table-layout: auto; 
+    min-width: 700px; /* Sapat na para hindi magdikit-dikit */
+}
+
+.product-list-table th, 
+.product-list-table td { 
+    vertical-align: middle; 
+    padding: 12px 10px; 
+    white-space: normal; /* Payagan mag-wrap ang text kung kinakailangan */
+}
+
+.product-list-table td:nth-child(1) { min-width: 150px; } /* Product Name */
+.product-list-table td:nth-child(2) { min-width: 140px; } /* Options */
+.product-list-table td:nth-child(3) { min-width: 100px; } /* Category */
+.product-list-table td:nth-child(4) { min-width: 80px; }  /* Price */
+.product-list-table td:nth-child(5) { min-width: 100px; } /* Status */
+.product-list-table td:nth-child(6) { min-width: 90px; white-space: nowrap; } /* Actions */
+
+/* Status Badge Fix */
+.badge.Available, 
+.badge.Unavailable { 
+    white-space: nowrap; 
+    display: inline-block;
+}
+
+/* Product Options Fix */
+.product-option-list { 
+    display: grid; 
+    gap: 4px; 
+}
+
+.product-option { 
+    line-height: 1.3; 
+}
+
+.product-option strong { font-weight: 600; }
+.product-option small { color: #667166; margin-left: 5px; white-space: nowrap; }
+
+/* Actions Buttons Fix */
+.btn-toggle, .btn-delete {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 4px; /* Para hindi magdikit kung mag-wrap man */
+}
         .product-option-list { display: grid; gap: 5px; min-width: 0; }
         .product-option { min-width: 0; overflow-wrap: anywhere; word-break: break-word; line-height: 1.35; }
         .product-option strong { font-weight: 600; }
@@ -486,9 +525,11 @@ $categories = $pdo->query("SELECT c.category_id, c.category_name, COUNT(p.produc
                                 <td>₱<?= number_format($p['price'], 2) ?></td>
                                 <td><span class="badge <?= $p['status'] ?>"><?= $p['status'] ?></span></td>
                                 <td>
-                                    <a href="?toggle_product=<?= $p['product_id'] ?>" class="btn-toggle" onclick="return confirm('Toggle availability?')"><i class="fas fa-power-off"></i></a>
-                                    <a href="?delete_product=<?= $p['product_id'] ?>#products" class="btn-delete" onclick="return confirm('Delete?')"><i class="fas fa-trash"></i></a>
-                                </td>
+    <div style="display: flex; gap: 6px; align-items: center; flex-wrap: nowrap;">
+        <a href="?toggle_product=<?= $p['product_id'] ?>" class="btn-toggle" title="Toggle Availability" onclick="return confirm('Toggle availability?')"><i class="fas fa-power-off"></i></a>
+        <a href="?delete_product=<?= $p['product_id'] ?>#products" class="btn-delete" title="Delete Product" onclick="return confirm('Delete?')"><i class="fas fa-trash"></i></a>
+    </div>
+</td>
                             </tr>
                             <?php endforeach; ?>
                         </tbody>

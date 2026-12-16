@@ -35,9 +35,8 @@ if ($period === 'daily') {
 $fromDate = $from->format('Y-m-d');
 $toDate = $to->format('Y-m-d');
 $stmt = $pdo->prepare("
-    SELECT s.sale_date, s.total_amount, r.receipt_number
+    SELECT s.sale_date, s.total_amount, s.receipt_number
     FROM sale s
-    LEFT JOIN receipt r ON s.sale_id = r.sale_id
     WHERE s.status = 'Completed' AND DATE(s.sale_date) BETWEEN ? AND ?
     ORDER BY s.sale_date ASC
 ");

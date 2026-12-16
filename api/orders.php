@@ -50,7 +50,7 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new InvalidArgumentException('Payment and discount amounts must be valid non-negative amounts');
         }
 
-        $productStmt = $pdo->prepare("SELECT price, status FROM product WHERE product_id = ? FOR UPDATE");
+        $productStmt = $pdo->prepare("SELECT price, default_variant_name, status FROM product WHERE product_id = ? FOR UPDATE");
         $variantStmt = $pdo->prepare("SELECT variant_name, price FROM product_variant WHERE variant_id = ? AND product_id = ?");
         $addonStmt = $pdo->prepare("SELECT addon_name, price FROM product_addon WHERE addon_id = ? AND product_id = ?");
         $normalizedItems = [];
@@ -70,7 +70,7 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new InvalidArgumentException('A product in this order is unavailable');
             }
             $variantId = null;
-            $variantName = null;
+            $variantName = $product['default_variant_name'] ?: 'Default';
             $unitPrice = (float)$product['price'];
             if (isset($item['variant_id']) && $item['variant_id'] !== '' && $item['variant_id'] !== null) {
                 $variantId = filter_var($item['variant_id'], FILTER_VALIDATE_INT);
@@ -114,6 +114,7 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $grossTotalCents += $lineGrossCents;
             $normalizedItems[] = [
                 'id' => $productId,
+                'variant_id' => $variantId,
                 'variant_name' => $variantName,
                 'addons' => $normalizedAddons,
                 'qty' => $quantity,
@@ -139,15 +140,17 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $changeAmount = $paymentMethod === 'Cash' ? ($amountTenderedCents - $totalCents) / 100 : 0;
         
+        $receiptNumber = generateReceiptNumber($pdo);
         $stmt = $pdo->prepare("
-            INSERT INTO sale (staff_id, total_amount, status) 
-            VALUES (?, ?, 'Completed')
+            INSERT INTO sale (staff_id, receipt_number, total_amount, status)
+            VALUES (?, ?, ?, 'Completed')
         ");
-        $stmt->execute([$staffId, $totalCents / 100]);
-        $saleId = $pdo->lastInsertId();
+        $stmt->execute([$staffId, $receiptNumber, $totalCents / 100]);
+        $receiptId = $pdo->lastInsertId();
         
+        // Walang variant_name dito! variant_id lang
         $stmtItem = $pdo->prepare("
-            INSERT INTO sale_item (sale_id, product_id, variant_name, quantity, unit_price, subtotal)
+            INSERT INTO sale_item (receipt_id, product_id, variant_id, quantity, unit_price, subtotal)
             VALUES (?, ?, ?, ?, ?, ?)
         ");
         $stmtItemAddon = $pdo->prepare("
@@ -166,51 +169,34 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $lineDiscountCents = $targetAllocatedCents - $allocatedDiscountCents;
             $allocatedDiscountCents = $targetAllocatedCents;
             $lineNetCents = $item['gross_cents'] - $lineDiscountCents;
+
             $stmtItem->execute([
-                $saleId,
+                $receiptId,
                 $item['id'],
-                $item['variant_name'],
+                $item['variant_id'],
                 $item['qty'],
                 $item['unit_price_cents'] / 100,
                 $lineNetCents / 100
             ]);
+
             $saleItemId = $pdo->lastInsertId();
             foreach ($item['addons'] as $addon) {
                 $stmtItemAddon->execute([$saleItemId, $addon['name'], $addon['price_cents'] / 100]);
             }
             
-            deductIngredientsFromInventory($pdo, $item['id'], $item['qty'], $staffId);
         }
         
         $stmt = $pdo->prepare("
-            INSERT INTO payment (sale_id, payment_method, amount_received, change_amount, reference_number)
+            INSERT INTO payment (receipt_id, payment_method, amount_received, change_amount, reference_number)
             VALUES (?, ?, ?, ?, ?)
         ");
-        $stmt->execute([$saleId, $paymentMethod, $amountTenderedCents / 100, $changeAmount, $isEWallet ? $referenceNumber : null]);
-        
-        $stmt = $pdo->prepare("
-            INSERT INTO receipt (sale_id, receipt_number)
-            VALUES (?, ?)
-        ");
-        while (true) {
-            $receiptNumber = generateReceiptNumber($pdo);
-            try {
-                $stmt->execute([$saleId, $receiptNumber]);
-                break;
-            } catch (PDOException $e) {
-                $isReceiptNumberConflict = (int)($e->errorInfo[1] ?? 0) === 1062
-                    && strpos($e->getMessage(), 'uq_receipt_number') !== false;
-                if (!$isReceiptNumberConflict) {
-                    throw $e;
-                }
-            }
-        }
+        $stmt->execute([$receiptId, $paymentMethod, $amountTenderedCents / 100, $changeAmount, $isEWallet ? $referenceNumber : null]);
         
         $pdo->commit();
         
         echo json_encode([
             'success' => true, 
-            'sale_id' => $saleId, 
+            'receipt_id' => $receiptId,
             'receipt_number' => $receiptNumber
         ]);
     } catch (Exception $e) {
@@ -225,16 +211,16 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 // ============================================
 if ($action === 'void' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $input = json_decode(file_get_contents('php://input'), true);
-    $saleId = intval($input['sale_id'] ?? 0);
+    $receiptId = intval($input['receipt_id'] ?? 0);
     $reason = trim($input['reason'] ?? 'No reason provided');
     
-    if ($saleId <= 0) {
-        echo json_encode(['success' => false, 'error' => 'Invalid sale ID']);
+    if ($receiptId <= 0) {
+        echo json_encode(['success' => false, 'error' => 'Invalid receipt ID']);
         exit;
     }
     
-    $stmt = $pdo->prepare("SELECT status FROM sale WHERE sale_id = ?");
-    $stmt->execute([$saleId]);
+    $stmt = $pdo->prepare("SELECT status FROM sale WHERE receipt_id = ?");
+    $stmt->execute([$receiptId]);
     $sale = $stmt->fetch();
     
     if (!$sale) {
@@ -247,7 +233,7 @@ if ($action === 'void' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
     
-    $success = voidSale($pdo, $saleId, $reason, $_SESSION['staff_id']);
+    $success = voidSale($pdo, $receiptId, $reason, $_SESSION['staff_id']);
     
     if ($success) {
         echo json_encode(['success' => true, 'message' => 'Sale voided successfully']);
@@ -263,17 +249,16 @@ if ($action === 'void' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($action === 'list') {
     $stmt = $pdo->query("
         SELECT 
-            s.sale_id,
+            s.receipt_id,
             s.sale_date,
             s.total_amount,
             s.status,
+            s.receipt_number,
             st.name as staff_name,
-            r.receipt_number,
             p.payment_method
         FROM sale s 
         LEFT JOIN staff st ON s.staff_id = st.staff_id 
-        LEFT JOIN receipt r ON s.sale_id = r.sale_id 
-        LEFT JOIN payment p ON s.sale_id = p.sale_id 
+        LEFT JOIN payment p ON s.receipt_id = p.receipt_id
         ORDER BY s.sale_date DESC 
         LIMIT 100
     ");
@@ -285,20 +270,16 @@ if ($action === 'list') {
 // GET SINGLE SALE
 // ============================================
 if ($action === 'get' && isset($_GET['id'])) {
-    $saleId = intval($_GET['id']);
+    $receiptId = intval($_GET['id']);
     
     $stmt = $pdo->prepare("
-        SELECT 
-            s.sale_id,
-            s.sale_date,
-            s.total_amount,
-            s.status,
-            st.name as staff_name
-        FROM sale s 
-        LEFT JOIN staff st ON s.staff_id = st.staff_id 
-        WHERE s.sale_id = ?
+        SELECT s.receipt_id, s.sale_date, s.total_amount, s.status, s.receipt_number,
+               s.void_reason, s.void_date, s.void_by, st.name AS staff_name
+        FROM sale s
+        LEFT JOIN staff st ON s.staff_id = st.staff_id
+        WHERE s.receipt_id = ?
     ");
-    $stmt->execute([$saleId]);
+    $stmt->execute([$receiptId]);
     $sale = $stmt->fetch();
     
     if (!$sale) {
@@ -306,30 +287,36 @@ if ($action === 'get' && isset($_GET['id'])) {
         exit;
     }
     
+    // variant_name ay galing na sa product_variant via LEFT JOIN
     $stmt = $pdo->prepare("
         SELECT 
             si.sale_item_id,
             si.product_id,
             p.product_name,
             p.emoji,
-            si.variant_name,
+            pv.variant_name,
             si.quantity,
             si.unit_price,
             si.subtotal
         FROM sale_item si 
         JOIN product p ON si.product_id = p.product_id 
-        WHERE si.sale_id = ?
+        LEFT JOIN product_variant pv ON si.variant_id = pv.variant_id
+        WHERE si.receipt_id = ?
     ");
-    $stmt->execute([$saleId]);
+    $stmt->execute([$receiptId]);
     $sale['items'] = $stmt->fetchAll();
     
-    $stmt = $pdo->prepare("SELECT * FROM payment WHERE sale_id = ?");
-    $stmt->execute([$saleId]);
+    $stmt = $pdo->prepare("SELECT * FROM payment WHERE receipt_id = ?");
+    $stmt->execute([$receiptId]);
     $sale['payment'] = $stmt->fetch();
     
-    $stmt = $pdo->prepare("SELECT * FROM receipt WHERE sale_id = ?");
-    $stmt->execute([$saleId]);
-    $sale['receipt'] = $stmt->fetch();
+    $sale['receipt'] = [
+        'receipt_number' => $sale['receipt_number'],
+        'is_void' => $sale['status'] === 'Void',
+        'void_reason' => $sale['void_reason'],
+        'void_date' => $sale['void_date'],
+        'void_by' => $sale['void_by']
+    ];
     
     echo json_encode($sale);
     exit;

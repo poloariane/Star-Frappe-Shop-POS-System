@@ -240,7 +240,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
                 const ordersHtml = data.recent_sales.length > 0 
                     ? data.recent_sales.map(s => `
                         <div class="order-item">
-                            <div><span class="order-number">RCP #${s.receipt_number || s.sale_id}</span><div class="order-time">${new Date(s.sale_date).toLocaleString()}</div></div>
+                            <div><span class="order-number">RCP #${s.receipt_number || s.receipt_id}</span><div class="order-time">${new Date(s.sale_date).toLocaleString()}</div></div>
                             <span class="order-amount">₱${parseFloat(s.total_amount).toFixed(2)}</span>
                         </div>`).join('')
                     : '<p style="color: #999; text-align: center; padding: 20px;">No sales yet</p>';

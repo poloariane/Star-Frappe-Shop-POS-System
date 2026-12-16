@@ -616,7 +616,7 @@ requireLogin();
                 if (data.success) {
                     sessionStorage.removeItem('cart');
                     sessionStorage.setItem('last_receipt_number', data.receipt_number);
-                    window.location.href = 'receipt.php?id=' + data.sale_id;
+                    window.location.href = 'receipt.php?id=' + data.receipt_id;
                 } else {
                     closeConfirmation();
                     const status = document.getElementById('checkout-status');

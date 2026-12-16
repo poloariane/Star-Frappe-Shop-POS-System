@@ -21,7 +21,7 @@ if ($action === 'stats') {
         $stmt = $pdo->query("
             SELECT p.product_name, SUM(si.quantity) AS total_qty
             FROM sale_item si
-            JOIN sale s ON si.sale_id = s.sale_id
+            JOIN sale s ON si.receipt_id = s.receipt_id
             JOIN product p ON si.product_id = p.product_id
             WHERE DATE(s.sale_date) = CURDATE() AND s.status = 'Completed'
             GROUP BY p.product_id, p.product_name
@@ -33,7 +33,7 @@ if ($action === 'stats') {
         $stmt = $pdo->query("
             SELECT COALESCE(SUM(si.quantity), 0) AS items_sold_today
             FROM sale_item si
-            JOIN sale s ON si.sale_id = s.sale_id
+            JOIN sale s ON si.receipt_id = s.receipt_id
             WHERE DATE(s.sale_date) = CURDATE() AND s.status = 'Completed'
         ");
         $itemsSoldToday = (int)$stmt->fetch()['items_sold_today'];
@@ -64,7 +64,7 @@ if ($action === 'stats') {
     $stmt = $pdo->query("
         SELECT p.product_name, SUM(si.quantity) as total_qty 
         FROM sale_item si 
-        JOIN sale s ON si.sale_id = s.sale_id 
+        JOIN sale s ON si.receipt_id = s.receipt_id
         JOIN product p ON si.product_id = p.product_id 
         WHERE s.status = 'Completed' 
         GROUP BY p.product_name 
@@ -76,14 +76,13 @@ if ($action === 'stats') {
     // Recent sales (5 most recent, with receipt number)
     $stmt = $pdo->query("
         SELECT 
-            s.sale_id,
+            s.receipt_id,
             s.total_amount,
             s.sale_date,
             st.name as staff_name,
-            r.receipt_number
+            s.receipt_number
         FROM sale s 
         LEFT JOIN staff st ON s.staff_id = st.staff_id 
-        LEFT JOIN receipt r ON s.sale_id = r.sale_id 
         WHERE s.status = 'Completed' 
         ORDER BY s.sale_date DESC 
         LIMIT 5
@@ -94,7 +93,7 @@ if ($action === 'stats') {
     $stmt = $pdo->query("
         SELECT p.product_name, SUM(si.quantity) as total_qty 
         FROM sale_item si 
-        JOIN sale s ON si.sale_id = s.sale_id 
+        JOIN sale s ON si.receipt_id = s.receipt_id
         JOIN product p ON si.product_id = p.product_id 
         WHERE s.status = 'Completed' 
         GROUP BY p.product_name 

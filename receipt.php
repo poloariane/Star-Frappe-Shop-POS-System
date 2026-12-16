@@ -2,28 +2,44 @@
 require_once 'config/database.php';
 requireLogin();
 
-$saleId = isset($_GET['id']) ? intval($_GET['id']) : 0;
-$showSingle = $saleId > 0;
+$receiptId = isset($_GET['id']) ? intval($_GET['id']) : 0;
+$showSingle = $receiptId > 0;
 $currentPage = basename($_SERVER['PHP_SELF']);
 
 $sale = null; $items = []; $payment = null; $receipt = null;
 
 if ($showSingle) {
-    $stmt = $pdo->prepare("SELECT s.sale_id, s.sale_date, s.total_amount, s.status, st.name as staff_name FROM sale s LEFT JOIN staff st ON s.staff_id = st.staff_id WHERE s.sale_id = ?");
-    $stmt->execute([$saleId]);
+    $stmt = $pdo->prepare("
+        SELECT s.receipt_id, s.sale_date, s.total_amount, s.status, s.receipt_number,
+               s.void_reason, s.void_date, st.name as staff_name
+        FROM sale s
+        LEFT JOIN staff st ON s.staff_id = st.staff_id
+        WHERE s.receipt_id = ?
+    ");
+    $stmt->execute([$receiptId]);
     $sale = $stmt->fetch();
+
     if ($sale) {
-        $stmt = $pdo->prepare("SELECT si.sale_item_id, si.quantity, si.unit_price, si.subtotal, si.variant_name, p.product_name, p.emoji FROM sale_item si JOIN product p ON si.product_id = p.product_id WHERE si.sale_id = ?");
-        $stmt->execute([$saleId]);
+                $stmt = $pdo->prepare("
+            SELECT si.sale_item_id, si.quantity, si.unit_price, si.subtotal,
+                   pv.variant_name,
+                   p.product_name, p.emoji
+            FROM sale_item si
+            JOIN product p ON si.product_id = p.product_id
+            LEFT JOIN product_variant pv ON si.variant_id = pv.variant_id
+            WHERE si.receipt_id = ?
+        ");
+        $stmt->execute([$receiptId]);
         $items = $stmt->fetchAll();
+
         $addonStmt = $pdo->prepare("
             SELECT sia.sale_item_id, sia.addon_name, sia.unit_price
             FROM sale_item_addon sia
             JOIN sale_item si ON si.sale_item_id = sia.sale_item_id
-            WHERE si.sale_id = ?
+            WHERE si.receipt_id = ?
             ORDER BY sia.sale_item_addon_id
         ");
-        $addonStmt->execute([$saleId]);
+        $addonStmt->execute([$receiptId]);
         $addonsBySaleItem = [];
         foreach ($addonStmt->fetchAll() as $addon) {
             $addonsBySaleItem[$addon['sale_item_id']][] = $addon;
@@ -32,6 +48,7 @@ if ($showSingle) {
             $item['addons'] = $addonsBySaleItem[$item['sale_item_id']] ?? [];
         }
         unset($item);
+
         $receiptSubtotal = 0;
         $receiptItemTotal = 0;
         foreach ($items as $item) {
@@ -39,8 +56,16 @@ if ($showSingle) {
             $receiptItemTotal += (float)$item['subtotal'];
         }
         $receiptDiscount = max(0, $receiptSubtotal - $receiptItemTotal);
-        $stmt = $pdo->prepare("SELECT * FROM payment WHERE sale_id = ?"); $stmt->execute([$saleId]); $payment = $stmt->fetch();
-        $stmt = $pdo->prepare("SELECT * FROM receipt WHERE sale_id = ?"); $stmt->execute([$saleId]); $receipt = $stmt->fetch();
+
+        $stmt = $pdo->prepare("SELECT * FROM payment WHERE receipt_id = ?");
+        $stmt->execute([$receiptId]);
+        $payment = $stmt->fetch();
+        $receipt = [
+            'receipt_number' => $sale['receipt_number'],
+            'is_void' => $sale['status'] === 'Void',
+            'void_reason' => $sale['void_reason'],
+            'void_date' => $sale['void_date']
+        ];
     }
 }
 
@@ -58,7 +83,14 @@ if ($filterFrom > $filterTo) {
     exit('The start date must be on or before the end date');
 }
 
-$stmt = $pdo->prepare("SELECT s.sale_id, s.sale_date, s.total_amount, s.status, st.name as staff_name, r.receipt_number, p.payment_method FROM sale s LEFT JOIN staff st ON s.staff_id = st.staff_id LEFT JOIN receipt r ON s.sale_id = r.sale_id LEFT JOIN payment p ON s.sale_id = p.sale_id WHERE DATE(s.sale_date) BETWEEN ? AND ? ORDER BY s.sale_date DESC");
+$stmt = $pdo->prepare("
+    SELECT s.receipt_id, s.sale_date, s.total_amount, s.status, s.receipt_number, st.name as staff_name, p.payment_method
+    FROM sale s
+    LEFT JOIN staff st ON s.staff_id = st.staff_id
+    LEFT JOIN payment p ON s.receipt_id = p.receipt_id
+    WHERE DATE(s.sale_date) BETWEEN ? AND ?
+    ORDER BY s.sale_date DESC
+");
 $stmt->execute([$filterFrom, $filterTo]);
 $allSales = $stmt->fetchAll();
 $completedCount = 0; $voidCount = 0;
@@ -268,23 +300,23 @@ foreach ($allSales as $s) { if ($s['status'] === 'Void') $voidCount++; else $com
                 <div class="void-modal">
                     <i class="fas fa-exclamation-triangle void-icon"></i>
                     <h3>Void This Order?</h3>
-                    <p>This will mark the order as <strong>Void</strong> and restore all deducted inventory.</p>
+                    <p>This will mark the order as <strong>Void</strong> and exclude its items from the sales-based inventory report.</p>
                     <label>Reason for voiding *</label>
                     <textarea id="void-reason" rows="3" placeholder="e.g., Customer changed order, wrong item, etc."></textarea>
                     <div class="void-modal-buttons">
                         <button class="void-modal-cancel" onclick="closeVoidModal()">Cancel</button>
-                        <button class="void-modal-confirm" onclick="confirmVoid(<?= $sale['sale_id'] ?>)"><i class="fas fa-ban"></i> Void Order</button>
+                        <button class="void-modal-confirm" onclick="confirmVoid(<?= $sale['receipt_id'] ?>)"><i class="fas fa-ban"></i> Void Order</button>
                     </div>
                 </div>
             </div>
             <script>
             function openVoidModal() { document.getElementById('void-modal').classList.add('show'); document.getElementById('void-reason').focus(); }
             function closeVoidModal() { document.getElementById('void-modal').classList.remove('show'); document.getElementById('void-reason').value = ''; }
-            async function confirmVoid(saleId) {
+            async function confirmVoid(receiptId) {
                 const reason = document.getElementById('void-reason').value.trim();
                 if (!reason) { alert('Please enter a reason for voiding.'); return; }
                 try {
-                    const res = await fetch('api/orders.php?action=void', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sale_id: saleId, reason: reason }) });
+                    const res = await fetch('api/orders.php?action=void', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ receipt_id: receiptId, reason: reason }) });
                     const data = await res.json();
                     if (data.success) { alert('Order voided successfully.'); window.location.reload(); } 
                     else { alert('Error: ' + (data.error || 'Failed to void')); }
@@ -294,7 +326,7 @@ foreach ($allSales as $s) { if ($s['status'] === 'Void') $voidCount++; else $com
             <?php endif; ?>
         </div>
         <?php elseif ($showSingle && !$sale): ?>
-        <div class="empty-state"><i class="fas fa-exclamation-triangle"></i><h2>Receipt Not Found</h2><p>No sale found with ID #<?= $saleId ?></p><br><a href="receipt.php" class="btn-print" style="display: inline-flex; text-decoration: none;"><i class="fas fa-list"></i> View All Receipts</a></div>
+        <div class="empty-state"><i class="fas fa-exclamation-triangle"></i><h2>Receipt Not Found</h2><p>No sale found with receipt ID #<?= $receiptId ?></p><br><a href="receipt.php" class="btn-print" style="display: inline-flex; text-decoration: none;"><i class="fas fa-list"></i> View All Receipts</a></div>
         <?php else: ?>
         <form method="GET" class="receipt-filter" data-quick-date-filter>
             <div class="quick-date-filters" aria-label="Quick date filters">
@@ -322,9 +354,9 @@ foreach ($allSales as $s) { if ($s['status'] === 'Void') $voidCount++; else $com
                 <div class="empty-state"><i class="fas fa-receipt"></i><p>No sales yet</p><p style="margin-top: 10px; font-size: 13px;">Complete an order in the POS to see receipts here.</p></div>
             <?php else: ?>
                 <?php foreach ($allSales as $s): ?>
-                <a href="receipt.php?id=<?= $s['sale_id'] ?>" class="order-card <?= $s['status'] === 'Void' ? 'void-card' : '' ?>">
+                <a href="receipt.php?id=<?= $s['receipt_id'] ?>" class="order-card <?= $s['status'] === 'Void' ? 'void-card' : '' ?>">
                     <div class="order-info">
-                        <h4><?= htmlspecialchars($s['receipt_number'] ?? 'RCP #' . $s['sale_id']) ?><?php if ($s['status'] === 'Void'): ?><span class="void-badge">VOID</span><?php endif; ?></h4>
+                        <h4><?= htmlspecialchars($s['receipt_number'] ?? 'RCP #' . $s['receipt_id']) ?><?php if ($s['status'] === 'Void'): ?><span class="void-badge">VOID</span><?php endif; ?></h4>
                         <p><?= date('M d, Y h:i A', strtotime($s['sale_date'])) ?> • Staff: <?= htmlspecialchars($s['staff_name'] ?? 'N/A') ?></p>
                     </div>
                     <div class="order-right">

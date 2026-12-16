@@ -156,9 +156,8 @@ function exportSalesPdf($pdo) {
     $fromDate = $from->format('Y-m-d');
     $toDate = $to->format('Y-m-d');
     $stmt = $pdo->prepare("
-        SELECT s.sale_date, s.total_amount, r.receipt_number
+        SELECT s.sale_date, s.total_amount, s.receipt_number
         FROM sale s
-        LEFT JOIN receipt r ON s.sale_id = r.sale_id
         WHERE s.status = 'Completed' AND DATE(s.sale_date) BETWEEN ? AND ?
         ORDER BY s.sale_date ASC
     ");
@@ -193,7 +192,7 @@ if (isStaff()) {
     }
 
     $stmt = $pdo->prepare("
-        SELECT COUNT(sale_id) AS total_sales, COALESCE(SUM(total_amount), 0) AS gross_revenue
+        SELECT COUNT(receipt_id) AS total_sales, COALESCE(SUM(total_amount), 0) AS gross_revenue
         FROM sale
         WHERE status = 'Completed' AND DATE(sale_date) BETWEEN ? AND ?
     ");
@@ -209,7 +208,7 @@ if (isStaff()) {
     $totalExpenses = (float)$stmt->fetch()['total_expenses'];
 
     $stmt = $pdo->prepare("
-        SELECT DATE(sale_date) AS date, COUNT(sale_id) AS total_sales, COALESCE(SUM(total_amount), 0) AS revenue
+        SELECT DATE(sale_date) AS date, COUNT(receipt_id) AS total_sales, COALESCE(SUM(total_amount), 0) AS revenue
         FROM sale
         WHERE status = 'Completed' AND DATE(sale_date) BETWEEN ? AND ?
         GROUP BY DATE(sale_date)
@@ -219,9 +218,8 @@ if (isStaff()) {
     $dailyRevenue = $stmt->fetchAll();
 
     $stmt = $pdo->prepare("
-        SELECT s.sale_id, s.sale_date, s.total_amount, r.receipt_number
+        SELECT s.receipt_id, s.sale_date, s.total_amount, s.receipt_number
         FROM sale s
-        LEFT JOIN receipt r ON s.sale_id = r.sale_id
         WHERE s.status = 'Completed' AND DATE(s.sale_date) BETWEEN ? AND ?
         ORDER BY s.sale_date DESC
     ");
@@ -249,7 +247,7 @@ if (!isValidReportDate($from) || !isValidReportDate($to) || $from > $to) {
 
 $stmt = $pdo->prepare("
     SELECT
-        COUNT(sale_id) AS total_sales,
+        COUNT(receipt_id) AS total_sales,
         COALESCE(SUM(total_amount), 0) AS gross_revenue
     FROM sale
     WHERE status = 'Completed' AND DATE(sale_date) BETWEEN ? AND ?
@@ -269,7 +267,7 @@ $grossRevenue = (float)$salesData['gross_revenue'];
 $totalSales = (int)$salesData['total_sales'];
 
 $stmt = $pdo->prepare("
-    SELECT DATE(sale_date) AS date, COUNT(sale_id) AS total_sales, COALESCE(SUM(total_amount), 0) AS revenue
+    SELECT DATE(sale_date) AS date, COUNT(receipt_id) AS total_sales, COALESCE(SUM(total_amount), 0) AS revenue
     FROM sale
     WHERE status = 'Completed' AND DATE(sale_date) BETWEEN ? AND ?
     GROUP BY DATE(sale_date)
@@ -281,7 +279,7 @@ $dailyRevenue = $stmt->fetchAll();
 $stmt = $pdo->prepare("
     SELECT p.payment_method, COALESCE(SUM(s.total_amount), 0) AS total
     FROM sale s
-    JOIN payment p ON s.sale_id = p.sale_id
+    JOIN payment p ON s.receipt_id = p.receipt_id
     WHERE s.status = 'Completed' AND DATE(s.sale_date) BETWEEN ? AND ?
     GROUP BY p.payment_method
 ");
@@ -291,7 +289,7 @@ $paymentMethods = $stmt->fetchAll();
 $stmt = $pdo->prepare("
     SELECT pr.product_name, SUM(si.quantity) AS qty_sold, SUM(si.subtotal) AS total_revenue
     FROM sale_item si
-    JOIN sale s ON si.sale_id = s.sale_id
+    JOIN sale s ON si.receipt_id = s.receipt_id
     JOIN product pr ON si.product_id = pr.product_id
     WHERE s.status = 'Completed' AND DATE(s.sale_date) BETWEEN ? AND ?
     GROUP BY pr.product_name
@@ -302,9 +300,8 @@ $stmt->execute([$from, $to]);
 $topProducts = $stmt->fetchAll();
 
 $stmt = $pdo->prepare("
-    SELECT s.sale_id, s.sale_date, s.total_amount, r.receipt_number
+    SELECT s.receipt_id, s.sale_date, s.total_amount, s.receipt_number
     FROM sale s
-    LEFT JOIN receipt r ON s.sale_id = r.sale_id
     WHERE s.status = 'Completed' AND DATE(s.sale_date) BETWEEN ? AND ?
     ORDER BY s.sale_date DESC
 ");
